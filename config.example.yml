@@ -1,0 +1,42 @@
+# FileEver configuration.
+# Copy to config.yml and adjust. Environment variables override these values.
+
+data_dir: ./data
+
+# How many healthy copies a file should keep.
+quorum: 3
+
+# One check/repair batch. The Actions workflow uses this as the matrix batch size.
+batch_size: 20
+
+# Upload part size. 64 MiB is a good balance for 100 GB files on a 14 GB runner.
+part_size_mb: 64
+
+# HTTP timeout in seconds.
+timeout: 60
+
+# Parallel upload workers per host. Keep at 1-2 for free hosts.
+upload_workers: 2
+
+# Retention-aware scheduling (days).
+check_interval_days: 3
+refresh_interval_days: 10
+
+browser:
+  # Cloudflare managed challenges do not reliably auto-solve headless.
+  # On GitHub Actions, run under xvfb-run and keep this false.
+  headless: false
+  channel: chrome          # chrome or msedge
+  profile_dir: .browser-profile
+  timeout_seconds: 90
+
+hosts:
+  buzzheavier:
+    enabled: true
+    account_id: ""         # optional; anonymous uploads work without it
+  zerofs:
+    enabled: true
+    bucket_code: "e1"      # ZeroFS storage region code
+  vikingfile:
+    enabled: true
+    user: ""               # empty for anonymous uploads
