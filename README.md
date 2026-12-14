@@ -13,6 +13,13 @@ minutes. It deliberately does not include captcha solving or token forgery: the
 browser performs the same verification a human would, and the file bytes never go
 through the browser.
 
+**Documentation**: the full example-driven manual lives in
+[docs/USAGE.md](docs/USAGE.md) — setup walkthroughs, large-file guidance,
+privacy hardening for public repos, and a complete command/configuration
+reference. AI agents: this repo ships a universal skill at
+`.agents/skills/fileever/` (mirrored to `.claude/skills/`), so any
+Agent Skills-compatible agent can operate FileEver out of the box.
+
 ## Why the browser only mints links
 
 A 100 GB file cannot be downloaded to a GitHub runner with a 14 GB disk. The
