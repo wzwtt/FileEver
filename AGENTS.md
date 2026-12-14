@@ -25,9 +25,10 @@ handling details.
 | Path | Role |
 |---|---|
 | `fileever/browser.py` | `BrowserMinter` (patchright), per-host `mint_*`, curl_cffi fast path for Buzzheavier |
-| `fileever/hosts/*.py` | Upload adapters (public APIs, anonymous or bearer account id) |
+| `fileever/hosts/*.py` | Upload adapters (public APIs, anonymous or bearer account id); each accepts a resume `cursor` and reports per-part progress |
 | `fileever/http.py` | `probe_range` (GET+Range, **not HEAD** — HEAD is 403 on some S3-backed links), part reads, sample hash |
-| `fileever/service.py` | `add` / `adopt` / `check` / `keepalive` / `repair` / `refresh` / `sync` orchestration |
+| `fileever/anon.py` | Filename pseudonymization (`FILEEVER_NAME_KEY` → HMAC `anon:<16 hex>`) applied on ledger/manifest serialization |
+| `fileever/service.py` | `add` / `adopt` / `check` / `keepalive` / `repair` / `refresh` / `sync` orchestration; persists `part_cursor` between parts |
 | `fileever/ledger.py` | Per-file JSON records under `data/files/<2-hex>/<key>.json` + `manifest.json` |
 | `fileever/queue.py` | Due-queue selection, batch planning |
 | `fileever/cli.py` | All commands; `--json` for CI consumption |
@@ -56,13 +57,21 @@ handling details.
    `cf_clearance` cookies help, but the Turnstile token is page-scoped. Browser
    minting, not bandwidth, is the throughput bottleneck for many small files.
 7. **The `data` branch is public.** It exposes filenames and host ids. Do not
-   add secrets there; if filenames must be hidden, that is unimplemented
-   backlog (encryption with an Actions secret).
+   add secrets there. When `FILEEVER_NAME_KEY` is set, names are persisted as
+   HMAC pseudonyms (`anon:…`, see `fileever/anon.py`) — never re-encrypt a
+   pseudonym, and never write the plaintext name to disk.
 
 ## Current limitations (known, accepted for MVP)
 
-- **No cross-job resume for 100 GB uploads.** `copy.part_cursor` exists in the
-  schema but is unused; a failed transfer restarts next run.
+- **Cross-job resume works, but only from the last persisted part.**
+  `copy.part_cursor` is saved after each completed part; a crashed transfer
+  resumes from there. If the host expires the session meanwhile (Buzzheavier
+  410, expired S3 presigned URLs), the cursor is discarded and the next run
+  restarts from byte 0.
+- **Pseudonymized names degrade gracefully, not perfectly.** With
+  `FILEEVER_NAME_KEY` set, `repair`/`refresh` in later runs can no longer know
+  the real filename (it was never stored), so recreated copies are named by
+  their pseudonym.
 - ZeroFS free retention = 15 days inactive, VikingFile = 15 days without
   download; `next_refresh` (default 10 days) triggers a same-host re-upload.
   A 1-byte Range **does** count as activity (verified: ZeroFS page counter went
@@ -123,7 +132,8 @@ On Linux CI run browser commands under
 auto-solve headless; verified by Buzzheavier-Keeper and us).
 
 Optional env: `BUZZHEAVIER_ACCOUNT_ID`, `VIKINGFILE_USER`,
-`ZEROOFS_BUCKET_CODE`, `FILEEVER_PROXY`, `FILEEVER_DATA_DIR`, `FILEEVER_CONFIG`.
+`ZEROOFS_BUCKET_CODE`, `FILEEVER_PROXY`, `FILEEVER_DATA_DIR`, `FILEEVER_CONFIG`,
+`FILEEVER_NAME_KEY` (set = pseudonymize file names in the ledger).
 
 ## Observed smoke-test results (2026-12-12, local Windows Chrome)
 
@@ -133,3 +143,15 @@ Optional env: `BUZZHEAVIER_ACCOUNT_ID`, `VIKINGFILE_USER`,
 - `check` = `ok` on all three; VikingFile needed the GET-range probe fix above.
 - `adopt --repair` from Buzzheavier → ZeroFS + VikingFile passed, sample hashes
   matched. Probe files stay public until free-tier expiry; no user data used.
+
+## Observed smoke-test results (2026-12-14, local Windows Edge, no Chrome installed)
+
+- 1 KB probe `add` uploaded to all three hosts; ZeroFS verified `ok` end to end.
+- Buzzheavier mint: page cleared but the token-step AJAX got 403 (CF on this IP);
+  VikingFile Turnstile never produced `#download-link` in 75 s (plain httpx sees
+  the element + widget, so selectors still match the page — the widget just
+  didn't solve). Both stayed `unknown` with retry tomorrow, and `repair` was
+  correctly NOT triggered — invariant 1 held under real conditions.
+- `FILEEVER_NAME_KEY` verified live: CLI output shows the plaintext name, while
+  the on-disk record and manifest contain `anon:<16 hex>` only.
+- 70 unit tests green (adapters + resume + http + service + anon + cli + util).

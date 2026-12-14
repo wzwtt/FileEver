@@ -79,6 +79,13 @@ Repair missing copies:
 python -m fileever repair --limit 5
 ```
 
+Interrupted uploads resume: large transfers record per-part progress in the
+ledger (`part_cursor`). If a job dies mid-upload (6-hour Actions limit, network
+drop), the next run skips the parts the host already accepted and continues. If
+the host expired the upload session in the meantime, the stale cursor is
+discarded and the transfer restarts cleanly. All three hosts support this
+(Buzzheavier PATCH sessions, ZeroFS and VikingFile presigned multipart URLs).
+
 Process due work (checks, refreshes, repairs):
 
 ```bash
@@ -117,6 +124,22 @@ Copy statuses:
 A file needs repair when its `ok` copies are below `quorum` (default 3). A missing
 copy is repaired from any healthy peer, not from a fixed primary.
 
+## Filename privacy
+
+The `data` branch is public: its records contain file names. To publish the
+ledger without exposing them, set `FILEEVER_NAME_KEY` (any random string, e.g.
+a GitHub Actions secret). File names are then stored as deterministic
+pseudonyms — `anon:` + the first 16 hex chars of `HMAC-SHA256(key, name)`:
+
+- deterministic: the same name always maps to the same pseudonym, so Git diffs
+  stay small and re-saves do not churn;
+- irreversible: the plaintext cannot be recovered from the ledger, so keep your
+  own `name → pseudonym` note if you need the mapping;
+- uploads still use the real file name while it is known in the current run
+  (`add`, `adopt`); copies recreated in later runs are named by their pseudonym.
+
+Leave the variable unset to store plain names (the previous behaviour).
+
 ## GitHub Actions
 
 The workflow uses a `data` orphan branch as the ledger. Create it once:
@@ -141,6 +164,7 @@ Secrets (all optional for anonymous uploads):
 - `BUZZHEAVIER_ACCOUNT_ID`
 - `VIKINGFILE_USER`
 - `FILEEVER_PROXY` (only if you already have one; not required by the code)
+- `FILEEVER_NAME_KEY` (optional; set it to pseudonymize file names in the public ledger)
 
 ## Limits and honest caveats
 
@@ -148,10 +172,10 @@ Secrets (all optional for anonymous uploads):
 - **Turnstile is per file page on ZeroFS/VikingFile.** A browser session can be
   reused, but each file's download token is generated on its own page. Browser
   minting, not bandwidth, is the bottleneck for many small files.
-- **100 GB is a scheduling problem.** A single job has a 6-hour limit. The ledger
-  stores `part_cursor` for future resume; the current MVP includes the field and
-  part-level retry, but does not yet resume a partially uploaded destination
-  across jobs.
+- **100 GB is a scheduling problem.** A single job has a 6-hour limit. Uploads
+  record per-part progress (`part_cursor`) and resume across jobs; if the host
+  expires the upload session before the resume, the transfer restarts from
+  scratch (the ledger marks the attempt `repair_failed` and retries next run).
 - **Host pages change.** The selectors in `browser.py` are the fragile part. If a
   host changes its download button, update that adapter.
 - **Public repository metadata.** The ledger stores file names and host ids. If

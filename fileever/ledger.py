@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 from typing import Iterable
 
+from .anon import ledger_name
 from .models import FileRecord, OK
 from .util import atomic_write_json, iso, read_json, safe_name, sha256_file, file_sample_hash
 
@@ -81,8 +82,9 @@ class Ledger:
         source = Path(path)
         size = source.stat().st_size
         digest = sha256_file(source)
+        key = self.new_key(digest)
         record = FileRecord(
-            key=self.new_key(digest),
+            key=key,
             name=safe_name(name or source.name),
             size=size,
             sha256=digest,
@@ -90,6 +92,15 @@ class Ledger:
             quorum=quorum,
             notes=notes,
         )
+        # Same content re-added: keep the existing copies (including any
+        # part_cursor) so an interrupted upload can resume instead of being
+        # wiped by the fresh record.
+        existing = self.load(key)
+        if existing is not None and existing.key == key:
+            record.copies = existing.copies
+            if existing.sha256 == digest and not notes:
+                record.notes = existing.notes
+        record.plain_name = record.name
         self.save(record)
         return record
 
@@ -98,7 +109,7 @@ class Ledger:
         for record in self.all():
             entries.append({
                 "key": record.key,
-                "name": record.name,
+                "name": ledger_name(record.name),
                 "size": record.size,
                 "quorum": record.quorum,
                 "ok_count": record.ok_count,

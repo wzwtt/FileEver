@@ -31,3 +31,12 @@ class RangeNotSupported(FileEverError):
 
 class UploadError(FileEverError):
     """An upload failed after retries."""
+
+
+class SessionExpired(UploadError):
+    """The host no longer knows the upload session; a resume cursor is dead.
+
+    Raised when a resumed upload hits an expired/unknown session (410/404 on the
+    session location, expired presigned URLs). The service clears the stored
+    part cursor so the next run starts the transfer from scratch.
+    """

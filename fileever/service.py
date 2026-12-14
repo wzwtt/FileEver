@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import time
 from pathlib import Path
 from typing import Iterable
@@ -8,7 +9,7 @@ import httpx
 
 from .browser import BrowserMinter, DirectLink
 from .config import Config
-from .errors import Challenge, FileEverError, NotFound, RangeNotSupported, Transient
+from .errors import Challenge, FileEverError, NotFound, RangeNotSupported, SessionExpired, Transient, UploadError
 from .hosts import HttpSource, LocalSource, get_adapter
 from .http import head_size, make_client, probe_range, sample_from_http
 from .ledger import Ledger
@@ -32,6 +33,7 @@ class FileEverService:
         self.browser = browser
         self._owns_browser = browser is None
         self._link_cache: dict[tuple[str, str], tuple[float, DirectLink]] = {}
+        self._cursor_lock = threading.Lock()
 
     def close(self) -> None:
         if self.browser and self._owns_browser:
@@ -83,25 +85,71 @@ class FileEverService:
 
     def _upload_local(self, record: FileRecord, host: str, path: Path, verify: bool = True) -> None:
         adapter = get_adapter(host, self.config)
+        copy = record.copy_for(host) or Copy(host=host, id="", url="", status=UNKNOWN)
         try:
-            result = adapter.upload(LocalSource(path), record.name, record.size)
+            result = self._do_upload(record, copy, adapter, LocalSource(path), record.size)
         except Challenge as exc:
             self._set_copy(record, host, status=UNKNOWN, error=str(exc))
+            return
         except Exception as exc:  # noqa: BLE001 - keep other hosts going
             self._set_copy(record, host, status=REPAIR_FAILED, error=str(exc))
             return
-        copy = Copy(
-            host=host,
-            id=result.id,
-            url=result.url,
-            read_mode="browser",
-            status=OK if verify else UNKNOWN,
-            size=result.size,
-            last_checked=iso(),
-            last_ok=iso() if verify else None,
-            next_check=add_days(iso(), self.config.check_interval_days) if verify else iso(),
-            next_refresh=add_days(iso(), self.config.refresh_interval_days),
-        )
+        self._finish_upload(record, copy, result, verify=verify)
+
+    # ------------------------------------------------------------------
+    # Upload plumbing (resume + progress persistence)
+    # ------------------------------------------------------------------
+
+    def _upload_name(self, record: FileRecord) -> str:
+        """Real file name when known this run, else whatever the ledger holds."""
+        return record.plain_name or record.name
+
+    def _save_part_cursor(self, record: FileRecord, copy: Copy, state: dict | None) -> None:
+        """Persist per-part progress so a later run can resume the transfer."""
+        with self._cursor_lock:
+            copy.part_cursor = state
+            record.upsert_copy(copy)
+            self.ledger.save(record, self.changes_dir)
+
+    def _do_upload(
+        self,
+        record: FileRecord,
+        copy: Copy,
+        adapter,
+        source,
+        size: int,
+    ):
+        """Run one adapter upload with resume cursor and progress wiring.
+
+        On SessionExpired the stored cursor is cleared so the next run restarts
+        the transfer from scratch instead of hitting the same dead session.
+        """
+        try:
+            result = adapter.upload(
+                source,
+                self._upload_name(record),
+                size,
+                cursor=copy.part_cursor,
+                on_progress=lambda state: self._save_part_cursor(record, copy, state),
+            )
+        except SessionExpired as exc:
+            self._save_part_cursor(record, copy, None)
+            raise UploadError(f"upload session expired, will restart from scratch: {exc}") from exc
+        copy.part_cursor = None
+        return result
+
+    def _finish_upload(self, record: FileRecord, copy: Copy, result, verify: bool = True) -> None:
+        copy.id = result.id
+        copy.url = result.url
+        copy.read_mode = "browser"
+        copy.status = OK if verify else UNKNOWN
+        copy.size = result.size
+        copy.last_checked = iso()
+        copy.last_ok = iso() if verify else None
+        copy.next_check = add_days(iso(), self.config.check_interval_days) if verify else iso()
+        copy.next_refresh = add_days(iso(), self.config.refresh_interval_days)
+        copy.error = None
+        copy.fingerprint = None
         record.upsert_copy(copy)
         # Verify readability immediately; a successful upload does not prove the
         # browser can mint a working direct link for this host.
@@ -134,6 +182,7 @@ class FileEverService:
             size=final_size,
             quorum=self.config.quorum,
         )
+        record.plain_name = final_name
         if final_size > 0:
             try:
                 record.sample_hash = sample_from_http(self.client, link.url, final_size, link.headers)
@@ -294,26 +343,16 @@ class FileEverService:
             if existing and existing.status == OK:
                 continue
             adapter = get_adapter(host, self.config)
+            copy = existing or Copy(host=host, id="", url="", status=UNKNOWN)
             try:
-                result = adapter.upload(source, record.name, record.size)
+                result = self._do_upload(record, copy, adapter, source, record.size)
             except Challenge as exc:
                 self._set_copy(record, host, status=UNKNOWN, error=str(exc))
                 continue
             except Exception as exc:  # noqa: BLE001
                 self._set_copy(record, host, status=REPAIR_FAILED, error=str(exc))
                 continue
-            copy = Copy(
-                host=host,
-                id=result.id,
-                url=result.url,
-                read_mode="browser",
-                status=OK,
-                size=result.size,
-                last_checked=iso(),
-                last_ok=iso(),
-                next_check=add_days(iso(), self.config.check_interval_days),
-                next_refresh=add_days(iso(), self.config.refresh_interval_days),
-            )
+            self._finish_upload(record, copy, result, verify=False)
             if record.sample_hash:
                 try:
                     target_link = self._mint(host, result.id)
@@ -324,6 +363,9 @@ class FileEverService:
                 except Exception as exc:  # noqa: BLE001
                     copy.status = REPAIR_FAILED
                     copy.error = f"sample check failed: {exc}"
+            if copy.status != REPAIR_FAILED:
+                copy.status = OK
+                copy.last_ok = iso()
             record.upsert_copy(copy)
             if copy.status == OK:
                 try:
@@ -354,7 +396,7 @@ class FileEverService:
         adapter = get_adapter(copy.host, self.config)
         source = HttpSource(self.client, source_link.url, record.size, source_link.headers)
         try:
-            result = adapter.upload(source, record.name, record.size)
+            result = self._do_upload(record, copy, adapter, source, record.size)
         except Exception as exc:  # noqa: BLE001
             copy.error = f"refresh upload failed: {exc}"
             copy.next_refresh = add_days(iso(), 1)

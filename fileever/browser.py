@@ -128,7 +128,7 @@ class BrowserMinter:
 
     @property
     def channel(self) -> str:
-        return self._channel_used or self.channel
+        return self._channel_used or self.preferred_channel
 
     def _new_page(self):
         if self._ctx is None:

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from .anon import ledger_name
 from .util import iso
 
 # Copy status values.
@@ -80,6 +81,10 @@ class FileRecord:
     created_at: str = field(default_factory=lambda: iso())
     updated_at: str = field(default_factory=lambda: iso())
     notes: str = ""
+    # Plaintext file name for the current run only; never serialized. Keeps the
+    # real name available for uploads while the ledger persists a pseudonym
+    # (see fileever/anon.py).
+    plain_name: str | None = field(default=None, repr=False, compare=False)
 
     @property
     def ok_copies(self) -> list[Copy]:
@@ -110,7 +115,7 @@ class FileRecord:
     def to_dict(self) -> dict[str, Any]:
         return {
             "key": self.key,
-            "name": self.name,
+            "name": ledger_name(self.name),
             "size": self.size,
             "sha256": self.sha256,
             "sample_hash": self.sample_hash,
