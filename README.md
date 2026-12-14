@@ -46,7 +46,12 @@ python -m fileever add ./some-file.bin
 python -m fileever status
 ```
 
-Upload to specific hosts:
+`add` uploads **one seed copy** from your machine (config `add_hosts`, default
+`1` — Buzzheavier first). The Actions robot then replicates it to the remaining
+hosts on its next runs, because a file below `quorum` copies is automatically
+refilled from a healthy peer. Large files cost you only a single local upload.
+
+Upload to specific hosts yourself:
 
 ```bash
 python -m fileever add ./some-file.bin --hosts buzzheavier,zerofs

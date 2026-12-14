@@ -24,6 +24,20 @@ def make_config(data_dir: str) -> Config:
     })
 
 
+class AddHostsConfigTests(unittest.TestCase):
+    def test_default_is_one(self):
+        self.assertEqual(Config({}).add_hosts, 1)
+
+    def test_variants(self):
+        self.assertEqual(Config({"add_hosts": "all"}).add_hosts, "all")
+        self.assertEqual(Config({"add_hosts": "ALL"}).add_hosts, "all")
+        self.assertEqual(Config({"add_hosts": ["vikingfile", "zerofs"]}).add_hosts, ["vikingfile", "zerofs"])
+        self.assertEqual(Config({"add_hosts": 3}).add_hosts, 3)
+        self.assertEqual(Config({"add_hosts": 0}).add_hosts, 1)
+        self.assertEqual(Config({"add_hosts": "junk"}).add_hosts, ["junk"])
+        self.assertEqual(Config({"add_hosts": None}).add_hosts, 1)
+
+
 class FakeAdapter:
     name = "buzzheavier"
 
@@ -146,6 +160,67 @@ class ServiceTests(unittest.TestCase):
             service.repair_file(record)
         self.assertEqual([c.status for c in record.copies], ["lost"])
         self.assertEqual(self.adapter.calls, [])
+
+    def test_add_uploads_seed_host_only_and_needs_repair(self):
+        made: list[str] = []
+
+        def factory(name, _config):
+            made.append(name)
+            return FakeAdapter(self._ok_behavior)
+
+        config = make_config(self.tmp)
+        config.raw["hosts"] = {
+            "buzzheavier": {"enabled": True},
+            "zerofs": {"enabled": True},
+            "vikingfile": {"enabled": True},
+        }
+        with FileEverService(config, self.ledger) as service:
+            with mock.patch("fileever.service.get_adapter", side_effect=factory):
+                record = service.add_file(self.src, verify=False)
+
+        self.assertEqual(made, ["buzzheavier"])  # first enabled host only
+        self.assertEqual(len(record.copies), 1)
+        self.assertTrue(record.needs_repair)  # CI will replicate to the rest
+
+    def test_add_hosts_all_uploads_everywhere(self):
+        made: list[str] = []
+
+        def factory(name, _config):
+            made.append(name)
+            return FakeAdapter(self._ok_behavior)
+
+        config = make_config(self.tmp)
+        config.raw["add_hosts"] = "all"
+        config.raw["hosts"] = {
+            "buzzheavier": {"enabled": True},
+            "zerofs": {"enabled": True},
+            "vikingfile": {"enabled": False},
+        }
+        with FileEverService(config, self.ledger) as service:
+            with mock.patch("fileever.service.get_adapter", side_effect=factory):
+                record = service.add_file(self.src, verify=False)
+
+        self.assertEqual(made, ["buzzheavier", "zerofs"])  # enabled hosts only
+
+    def test_add_explicit_hosts_override_config(self):
+        made: list[str] = []
+
+        def factory(name, _config):
+            made.append(name)
+            return FakeAdapter(self._ok_behavior)
+
+        config = make_config(self.tmp)
+        config.raw["hosts"] = {
+            "buzzheavier": {"enabled": True},
+            "zerofs": {"enabled": True},
+            "vikingfile": {"enabled": True},
+        }
+        with FileEverService(config, self.ledger) as service:
+            with mock.patch("fileever.service.get_adapter", side_effect=factory):
+                record = service.add_file(self.src, hosts=["vikingfile"], verify=False)
+
+        self.assertEqual(made, ["vikingfile"])
+        self.assertEqual(record.copies[0].host, "vikingfile")
 
 
 if __name__ == "__main__":

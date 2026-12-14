@@ -16,6 +16,8 @@ DEFAULTS: dict[str, Any] = {
     "upload_workers": 2,
     "check_interval_days": 3,
     "refresh_interval_days": 10,
+    # Local `add` uploads to this many hosts only; Actions fills the rest.
+    "add_hosts": 1,
     "browser": {
         "headless": False,
         "channel": "chrome",
@@ -77,6 +79,28 @@ class Config:
     @property
     def refresh_interval_days(self) -> int:
         return int(self.raw.get("refresh_interval_days") or 10)
+
+    @property
+    def add_hosts(self) -> list[str] | int | str:
+        """Hosts a local `add` uploads to.
+
+        - int N: the first N enabled hosts (default 1 — upload locally once,
+          let the Actions robot replicate to the remaining hosts).
+        - list: exactly these host names.
+        - "all": every enabled host (the old behaviour).
+        The CLI `--hosts` flag overrides this.
+        """
+        raw = self.raw.get("add_hosts", 1)
+        if isinstance(raw, str):
+            if raw.strip().lower() in ("all", "*"):
+                return "all"
+            return [raw.strip()]
+        if isinstance(raw, list):
+            return [str(h).strip() for h in raw if str(h).strip()]
+        try:
+            return max(1, int(raw))
+        except (TypeError, ValueError):
+            return 1
 
     @property
     def browser(self) -> dict[str, Any]:

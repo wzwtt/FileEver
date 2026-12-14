@@ -28,7 +28,7 @@ handling details.
 | `fileever/hosts/*.py` | Upload adapters (public APIs, anonymous or bearer account id); each accepts a resume `cursor` and reports per-part progress |
 | `fileever/http.py` | `probe_range` (GET+Range, **not HEAD** — HEAD is 403 on some S3-backed links), part reads, sample hash |
 | `fileever/anon.py` | Filename pseudonymization (`FILEEVER_NAME_KEY` → HMAC `anon:<16 hex>`) applied on ledger/manifest serialization |
-| `fileever/service.py` | `add` / `adopt` / `check` / `keepalive` / `repair` / `refresh` / `sync` orchestration; persists `part_cursor` between parts |
+| `fileever/service.py` | `add` / `adopt` / `check` / `keepalive` / `repair` / `refresh` / `sync` orchestration; `add` uploads one seed host (`add_hosts`, default 1) and CI replicates; persists `part_cursor` between parts |
 | `fileever/ledger.py` | Per-file JSON records under `data/files/<2-hex>/<key>.json` + `manifest.json` |
 | `fileever/queue.py` | Due-queue selection, batch planning |
 | `fileever/cli.py` | All commands; `--json` for CI consumption |
@@ -109,8 +109,9 @@ python -m fileever init
 python -m compileall -q fileever tests
 python -m unittest discover -s tests -v
 
-# add a new local file (uploads to all enabled hosts, then verifies)
-python -m fileever add ./file.bin
+# add a new local file: one seed copy locally (add_hosts), CI fills the rest
+python -m fileever add ./file.bin                  # seed -> first enabled host
+python -m fileever add ./file.bin --hosts a,b      # explicit hosts override
 
 # adopt existing host copies without downloading (sample hash from ranges)
 python -m fileever adopt --host buzzheavier --id <id> --repair

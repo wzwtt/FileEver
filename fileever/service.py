@@ -76,12 +76,23 @@ class FileEverService:
     ) -> FileRecord:
         source_path = Path(path)
         record = self.ledger.add_local(source_path, name=name, quorum=self.config.quorum, notes=notes)
-        targets = list(hosts) if hosts else self.config.enabled_hosts()
+        targets = list(hosts) if hosts else self._add_targets()
         for host in targets:
             self._upload_local(record, host, source_path, verify=verify)
             self.ledger.save(record, self.changes_dir)
         self.ledger.rebuild_manifest()
         return record
+
+    def _add_targets(self) -> list[str]:
+        """Hosts a local add uploads to: one seed copy by default, Actions
+        replicates to the remaining hosts (ok_count < quorum triggers repair)."""
+        configured = self.config.add_hosts
+        enabled = self.config.enabled_hosts()
+        if configured == "all":
+            return enabled
+        if isinstance(configured, int):
+            return enabled[:configured]
+        return configured
 
     def _upload_local(self, record: FileRecord, host: str, path: Path, verify: bool = True) -> None:
         adapter = get_adapter(host, self.config)
