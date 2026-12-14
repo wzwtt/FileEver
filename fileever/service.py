@@ -11,7 +11,8 @@ from .browser import BrowserMinter, DirectLink
 from .config import Config
 from .errors import Challenge, FileEverError, NotFound, RangeNotSupported, SessionExpired, Transient, UploadError
 from .hosts import HttpSource, LocalSource, get_adapter
-from .http import head_size, make_client, probe_range, sample_from_http
+from .http import head_size, make_client, probe_range, sample_from_http, sample_windows_from_http
+from .anon import is_redacted, sample_matches, tag_sample, upload_pseudonym
 from .ledger import Ledger
 from .models import Copy, FileRecord, LOST, MISSING, OK, REPAIR_FAILED, SUPERSEDED, UNKNOWN
 from .util import add_days, iso
@@ -112,8 +113,19 @@ class FileEverService:
     # ------------------------------------------------------------------
 
     def _upload_name(self, record: FileRecord) -> str:
-        """Real file name when known this run, else whatever the ledger holds."""
-        return record.plain_name or record.name
+        """Filename for uploads: real name, host-page pseudonym, or ledger name."""
+        name = record.plain_name or record.name
+        if self.config.upload_anon_names:
+            return upload_pseudonym(name)
+        return name
+
+    def _sample_ok(self, record: FileRecord, link: DirectLink) -> bool:
+        """Re-read the sample windows from a link and compare to the ledger.
+
+        Raises on network errors; returns False on a content mismatch.
+        """
+        first, last = sample_windows_from_http(self.client, link.url, record.size, link.headers)
+        return sample_matches(record.sample_hash, first, last)
 
     def _save_part_cursor(self, record: FileRecord, copy: Copy, state: dict | None) -> None:
         """Persist per-part progress so a later run can resume the transfer."""
@@ -196,7 +208,8 @@ class FileEverService:
         record.plain_name = final_name
         if final_size > 0:
             try:
-                record.sample_hash = sample_from_http(self.client, link.url, final_size, link.headers)
+                first, last = sample_windows_from_http(self.client, link.url, final_size, link.headers)
+                record.sample_hash = tag_sample(first, last)
             except Exception:
                 pass
         copy = Copy(
@@ -215,7 +228,8 @@ class FileEverService:
             record.size = copy.size
         if record.size and not record.sample_hash:
             try:
-                record.sample_hash = sample_from_http(self.client, link.url, record.size, link.headers)
+                first, last = sample_windows_from_http(self.client, link.url, record.size, link.headers)
+                record.sample_hash = tag_sample(first, last)
             except Exception:
                 pass
         self.ledger.save(record, self.changes_dir)
@@ -331,10 +345,8 @@ class FileEverService:
         for candidate in sorted(record.ok_copies, key=lambda c: c.last_ok or "", reverse=True):
             try:
                 link = self._mint(candidate.host, candidate.id)
-                if record.sample_hash:
-                    source_sample = sample_from_http(self.client, link.url, record.size, link.headers)
-                    if source_sample != record.sample_hash:
-                        continue
+                if record.sample_hash and not self._sample_ok(record, link):
+                    continue
                 source_link = link
                 break
             except Exception:
@@ -367,8 +379,7 @@ class FileEverService:
             if record.sample_hash:
                 try:
                     target_link = self._mint(host, result.id)
-                    target_sample = sample_from_http(self.client, target_link.url, record.size, target_link.headers)
-                    if target_sample != record.sample_hash:
+                    if not self._sample_ok(record, target_link):
                         copy.status = REPAIR_FAILED
                         copy.error = "sample mismatch after upload"
                 except Exception as exc:  # noqa: BLE001
@@ -395,8 +406,7 @@ class FileEverService:
             return copy
         if record.sample_hash:
             try:
-                source_sample = sample_from_http(self.client, source_link.url, record.size, source_link.headers)
-                if source_sample != record.sample_hash:
+                if not self._sample_ok(record, source_link):
                     copy.error = "refresh source sample mismatch"
                     copy.next_refresh = add_days(iso(), 1)
                     return copy

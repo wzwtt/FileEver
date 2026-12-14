@@ -222,6 +222,21 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(made, ["vikingfile"])
         self.assertEqual(record.copies[0].host, "vikingfile")
 
+    def test_upload_anon_names_hides_filename(self):
+        config = make_config(self.tmp)
+        config.raw["upload_anon_names"] = True
+        with FileEverService(config, self.ledger) as service:
+            service.add_file(self.src, hosts=["buzzheavier"], verify=False)
+
+        import re
+        self.assertRegex(self.adapter.calls[0]["name"], r"^anon-[0-9a-f]{16}\.bin$")
+        self.assertNotIn("hello", self.adapter.calls[0]["name"])
+
+    def test_upload_uses_real_name_by_default(self):
+        with FileEverService(self.config, self.ledger) as service:
+            service.add_file(self.src, hosts=["buzzheavier"], verify=False)
+        self.assertEqual(self.adapter.calls[0]["name"], "hello.bin")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from .anon import ledger_name
+from .anon import ledger_name, redaction_key
 from .util import iso
 
 # Copy status values.
@@ -37,7 +37,7 @@ class Copy:
         return {
             "host": self.host,
             "id": self.id,
-            "url": self.url,
+            "url": "" if redaction_key() is not None else self.url,
             "read_mode": self.read_mode,
             "status": self.status,
             "size": self.size,
@@ -113,11 +113,15 @@ class FileRecord:
         self.updated_at = iso()
 
     def to_dict(self) -> dict[str, Any]:
+        # With a redaction key set, the full content hash and the host page URL
+        # are withheld from disk: both would defeat the pseudonym (the URL page
+        # shows the real filename; the hash fingerprints the content).
+        private = redaction_key() is not None
         return {
             "key": self.key,
             "name": ledger_name(self.name),
             "size": self.size,
-            "sha256": self.sha256,
+            "sha256": None if private else self.sha256,
             "sample_hash": self.sample_hash,
             "quorum": self.quorum,
             "created_at": self.created_at,

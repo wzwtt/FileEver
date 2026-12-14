@@ -18,6 +18,8 @@ DEFAULTS: dict[str, Any] = {
     "refresh_interval_days": 10,
     # Local `add` uploads to this many hosts only; Actions fills the rest.
     "add_hosts": 1,
+    # Upload files under pseudonym filenames so host pages show no real name.
+    "upload_anon_names": False,
     "browser": {
         "headless": False,
         "channel": "chrome",
@@ -101,6 +103,10 @@ class Config:
             return max(1, int(raw))
         except (TypeError, ValueError):
             return 1
+
+    @property
+    def upload_anon_names(self) -> bool:
+        return bool(self.raw.get("upload_anon_names") or False)
 
     @property
     def browser(self) -> dict[str, Any]:

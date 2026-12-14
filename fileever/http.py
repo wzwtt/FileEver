@@ -150,6 +150,21 @@ def head_size(client: httpx.Client, url: str, headers: dict[str, str] | None = N
         return None
 
 
+def sample_windows_from_http(
+    client: httpx.Client,
+    url: str,
+    size: int,
+    headers: dict[str, str] | None = None,
+    window: int = 65536,
+) -> tuple[bytes, bytes]:
+    """Read the first/last sample windows without buffering the file."""
+    first = read_range_retry(client, url, 0, min(window, max(0, size)) - 1, headers) if size > 0 else b""
+    last = b""
+    if size > window:
+        last = read_range_retry(client, url, max(0, size - window), size - 1, headers)
+    return first, last
+
+
 def sample_from_http(
     client: httpx.Client,
     url: str,
@@ -157,10 +172,7 @@ def sample_from_http(
     headers: dict[str, str] | None = None,
     window: int = 65536,
 ) -> str:
-    first = read_range_retry(client, url, 0, min(window, max(0, size)) - 1, headers) if size > 0 else b""
-    last = b""
-    if size > window:
-        last = read_range_retry(client, url, max(0, size - window), size - 1, headers)
+    first, last = sample_windows_from_http(client, url, size, headers, window)
     return sample_hash(first, last)
 
 

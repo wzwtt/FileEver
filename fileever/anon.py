@@ -24,6 +24,8 @@ import hmac
 import os
 from hashlib import sha256
 
+from .util import sample_hash
+
 PREFIX = "anon:"
 KEY_ENV = "FILEEVER_NAME_KEY"
 _DIGEST_CHARS = 16
@@ -51,3 +53,50 @@ def ledger_name(name: str | None) -> str:
     if not name or is_redacted(name):
         return name or ""
     return redact(name)
+
+
+_SAMPLE_SEP = b"\x00fileever-sample\x00"
+_SAMPLE_V2 = "v2:"
+
+
+def tag_sample(first: bytes, last: bytes) -> str:
+    """Sample hash to persist.
+
+    With a key set this stores an HMAC instead of a bare content digest, so a
+    public ledger cannot be used to confirm that a specific file is backed up.
+    Tagged "v2:" so legacy plain digests (and the tag itself) stay comparable.
+    """
+    key = redaction_key()
+    if key is None:
+        return sample_hash(first, last)
+    h = hmac.new(key, first + _SAMPLE_SEP + last, sha256)
+    return f"{_SAMPLE_V2}{h.hexdigest()}"
+
+
+def sample_matches(stored: str | None, first: bytes, last: bytes) -> bool:
+    """Compare freshly read sample bytes against the stored sample hash."""
+    if not stored:
+        return False
+    if stored.startswith(_SAMPLE_V2):
+        key = redaction_key()
+        if key is None:
+            return False  # cannot verify a keyed sample without the key
+        h = hmac.new(key, first + _SAMPLE_SEP + last, sha256)
+        return stored == f"{_SAMPLE_V2}{h.hexdigest()}"
+    return stored == sample_hash(first, last)
+
+
+def upload_pseudonym(name: str | None) -> str:
+    """Filename to use when uploading, so host pages do not show real names."""
+    from pathlib import Path
+
+    if is_redacted(name):
+        core = name.removeprefix(PREFIX)  # stable: same pseudonym, no re-hash
+    else:
+        key = redaction_key()
+        if key is not None:
+            core = redact(name or "file").removeprefix(PREFIX)
+        else:
+            core = sha256((name or "file").encode("utf-8")).hexdigest()[:_DIGEST_CHARS]
+    suffix = Path(name or "").suffix or ".bin"
+    return f"anon-{core}{suffix}"

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import hmac
 import shutil
+from hashlib import sha256
 from pathlib import Path
 from typing import Iterable
 
-from .anon import ledger_name
+from .anon import ledger_name, redaction_key, tag_sample
 from .models import FileRecord, OK
-from .util import atomic_write_json, iso, read_json, safe_name, sha256_file, file_sample_hash
+from .util import atomic_write_json, iso, read_json, safe_name, sha256_file, local_sample
 
 
 class Ledger:
@@ -66,9 +68,15 @@ class Ledger:
                     return record
         return None
 
-    def new_key(self, sha256: str | None = None) -> str:
-        if sha256:
-            return "f_" + sha256[:16]
+    def new_key(self, content_hash: str | None = None) -> str:
+        if content_hash:
+            # Key the content hash so a public ledger cannot confirm that a
+            # specific file is backed up by hashing a candidate copy.
+            key = redaction_key()
+            if key is not None:
+                digest = hmac.new(key, b"fileever-key:" + content_hash.encode(), sha256).hexdigest()[:16]
+                return "f_" + digest
+            return "f_" + content_hash[:16]
         import secrets
         return "f_" + secrets.token_hex(8)
 
@@ -83,12 +91,13 @@ class Ledger:
         size = source.stat().st_size
         digest = sha256_file(source)
         key = self.new_key(digest)
+        first, last = local_sample(source, size)
         record = FileRecord(
             key=key,
             name=safe_name(name or source.name),
             size=size,
             sha256=digest,
-            sample_hash=file_sample_hash(source, size),
+            sample_hash=tag_sample(first, last),
             quorum=quorum,
             notes=notes,
         )
@@ -98,7 +107,7 @@ class Ledger:
         existing = self.load(key)
         if existing is not None and existing.key == key:
             record.copies = existing.copies
-            if existing.sha256 == digest and not notes:
+            if not notes:
                 record.notes = existing.notes
         record.plain_name = record.name
         self.save(record)
