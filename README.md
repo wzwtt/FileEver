@@ -34,7 +34,7 @@ Public ledgers expose filenames and download links. Only upload files suitable f
 ### 2. Upload one file
 
 Run from the code checkout. Replace the example path with your file's path.
-Leave the browser open while FileEver verifies the two Buzzheavier links.
+Leave the browser open while FileEver verifies the first Buzzheavier link.
 
 ```powershell
 $file = 'D:\Backups\example.zip'
@@ -42,9 +42,9 @@ git -C ../fileever-data pull --ff-only && .\.venv\Scripts\python.exe -m fileever
 .\.venv\Scripts\python.exe -m fileever --data-dir ../fileever-data status
 ```
 
-Look for two distinct IDs in the upload output and `buzzheavier:ok` plus
-`buzzheavier#2:ok` in status. If interrupted, repeat the upload with the same
-file on the same computer. A successful command alone does not prove both links work.
+Look for one ID and `buzzheavier:ok`. **1/2 is expected here.** If interrupted,
+rerun the command with the same file and ledger on the same computer.
+Keep the original until Actions confirms all required links.
 
 ### 3. Publish the ledger and verify
 
@@ -57,7 +57,8 @@ git -C ../fileever-data add -- files manifest.json && git -C ../fileever-data co
 
 In **Actions → FileEver sync → Run workflow**, select `main`, leave the host
 empty and **verify_only** unchecked. Or wait for the six-hour schedule.
-Actions uses a verified link to fill ZeroFS and VikingFile. Once the run ends,
+Actions creates the second Buzzheavier link, then uploads one copy each to
+ZeroFS and VikingFile. Once the run ends,
 pull the ledger and check the result.
 
 ```powershell
@@ -73,7 +74,8 @@ repeat steps 2 and 3. Commands without `--data-dir` use a separate local
 
 FileEver keeps two readable Buzzheavier links and one listing each on
 ZeroFS and VikingFile. Configure `replica_policy` in `config.yml` to change
-platform roles. A readable sibling is the preferred repair source. Only
+platform roles. The gitignored config only applies locally. Use the same
+roles on the runner when customizing the defaults. A readable sibling is the preferred repair source. Only
 verified readable links can supply bytes for automatic recovery. Presence
 checks do not guarantee retention or download access.
 
@@ -115,15 +117,15 @@ xvfb-run -a -s "-screen 0 1280x1024x24" python -m fileever ...
 
 ## More commands
 
-By default `add` uploads twice to Buzzheavier. `add_hosts` counts platforms.
-After the ledger is pushed, Actions populates ZeroFS and VikingFile once each.
+Local `add` uploads one seed to a readable host. After you push the ledger,
+Actions fills every missing slot. Healthy links keep their IDs.
 The default daily patrol checks each link separately. One HTTP 404 or two
 consecutive HTTP 410 responses confirm loss. Challenges and transient failures defer the check.
 
-Upload to specific hosts yourself:
+Select a single readable seed host if needed.
 
 ```bash
-python -m fileever add ./some-file.bin --hosts buzzheavier,zerofs
+python -m fileever add ./some-file.bin --host buzzheavier
 ```
 
 Adopt files that already live on a host (the common migration path). This mints
@@ -159,7 +161,7 @@ valid session. FileEver stores temporary credentials in the local user cache
 directory private. Expired sessions and fresh Actions runners restart at
 byte zero. Public records and change artifacts omit upload sessions.
 
-Process due work (checks, refreshes, repairs):
+Process due checks and repairs.
 
 ```bash
 python -m fileever sync --limit 20
