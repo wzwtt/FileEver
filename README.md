@@ -2,6 +2,30 @@
 
 Multi-host file copies with browser-assisted direct-link minting.
 
+## Desktop uploader · 图形上传工具
+
+Double-click **FileEver.cmd** on Windows or **FileEver.command** on macOS.
+On Linux, open **FileEver.command** as an executable script. The launcher
+uses the project virtual environment and can install dependencies on first
+use. Install Python 3.11+ with Tk, Git with SHA-256 repository support,
+Chrome or Edge, and configure Git authentication and GPG signing first.
+On Linux, the Tk package may be named `python3-tk`.
+
+1. Enter your personal GitHub repository as `owner/repo`. It needs a
+   `data` branch. The app remembers the destination on this computer.
+2. Click **选择文件**, select one or more files, then **上传并推送**.
+   Confirm the destination. Keep the browser open and respond to the GPG
+   prompt. Only verified records and the manifest go into the signed commit.
+3. Wait for scheduled replication or click **打开 Actions** and run
+   **FileEver sync** with the defaults. Use **云端账本 → 刷新账本** to
+   check the result. Double-click a row to inspect and copy links.
+
+Keep the originals until replication is complete. If signing or pushing
+fails, select the same files and retry. Local progress stays under
+`%LOCALAPPDATA%/FileEver` on Windows or `~/.local/share/FileEver` elsewhere.
+The app uses temporary Git checkouts and never force-pushes. File hosts
+and public ledgers expose filenames and links. Only share public material.
+
 ## Quick start · 上传一个文件
 
 Use **PowerShell 7**, Python 3.11+, Chrome or Edge, Git with SHA-256 repository
