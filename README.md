@@ -82,21 +82,25 @@ git -C ../fileever-data add -- files manifest.json && git -C ../fileever-data co
 In **Actions → FileEver sync → Run workflow**, select `main`, leave the host
 empty and **verify_only** unchecked. Or wait for the six-hour schedule.
 Actions creates the second Buzzheavier link, then uploads one copy each to
-ZeroFS and VikingFile. Once the run ends,
-pull the ledger and check the result.
+ZeroFS and VikingFile. Once the first run ends, pull the ledger and check
+the result.
 
 ```powershell
 git -C ../fileever-data pull --ff-only && .\.venv\Scripts\python.exe -m fileever --data-dir ../fileever-data status
 ```
 
-A complete entry shows **2/2** readable links **and** `zerofs:present` and
-`vikingfile:present`. The latter two confirm listings only. For another file,
-repeat steps 2 and 3. Commands without `--data-dir` use a separate local
+During the first 72 hours, **2/2** plus `zerofs:present` and
+`vikingfile:present` is healthy. The latter two confirm listings only.
+The first sync at or after the deadline creates a third distinct Buzzheavier
+link, bringing the readable count to **3/3**. The desktop shows the deadline
+in the file details. Keep the original until the third link is verified.
+
+For another file, repeat steps 2 and 3. Commands without `--data-dir` use a separate local
 `./data` ledger by default.
 
 ## Overview
 
-FileEver keeps two readable Buzzheavier links and one listing each on
+FileEver builds up to three readable Buzzheavier links and one listing each on
 ZeroFS and VikingFile. Configure `replica_policy` in `config.yml` to change
 platform roles. The gitignored config only applies locally. Use the same
 roles on the runner when customizing the defaults. A readable sibling is the preferred repair source. Only
@@ -142,7 +146,7 @@ xvfb-run -a -s "-screen 0 1280x1024x24" python -m fileever ...
 ## More commands
 
 Local `add` uploads one seed to a readable host. After you push the ledger,
-Actions fills every missing slot. Healthy links keep their IDs.
+Actions fills every due slot. Healthy links keep their IDs.
 The default daily patrol checks each link separately. One HTTP 404 or two
 consecutive HTTP 410 responses confirm loss. Challenges and transient failures defer the check.
 
@@ -221,10 +225,17 @@ Copy statuses:
 - `repair_failed` — an upload attempt failed; retry next run.
 - `superseded` / `lost` — historical or all copies gone.
 
-A complete record has two distinct verified links per readable host and
-one confirmed listing per write-only host. A write-only listing cannot
-rebuild a file. If both readable links fail, recovery requires another
-readable source. Two links on one provider share the same outage risk.
+Each readable host has its own 72-hour timer. It starts when two distinct
+links pass verification. Routine checks and repairs do not reset it. Once
+the third link exists, sync restores any missing links immediately from a
+verified survivor. Links on one provider still share outage risk.
+
+If all readable links are confirmed gone, Actions saves the ledger, fails
+the health check and lists the remaining confirmed file pages in its error
+and job summary. Download the original manually from a surviving host,
+verify its SHA-256 against the ledger, then upload it through the desktop
+app or `add`. This starts a new three-day cycle. A listing alone cannot
+guarantee a successful download.
 
 ## Public ledger
 
