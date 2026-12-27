@@ -2,6 +2,84 @@
 
 Multi-host file copies with browser-assisted direct-link minting.
 
+## Quick start · 上传一个文件
+
+Use **PowerShell 7**, Python 3.11+, Chrome or Edge, Git with SHA-256 repository
+support, and a configured Git signing key. Use your **personal repository** for
+both branches. Keep the original file outside the ledger directory.
+
+### 1. Set up once
+
+If you already have a clone of your personal repository, open its root and
+skip the first two commands. Otherwise replace the URL with your own.
+
+```powershell
+git clone https://github.com/YOUR-NAME/YOUR-REPO.git FileEver-local
+Set-Location FileEver-local
+git remote get-url origin
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Check that `origin` points to your personal repository. Enable GitHub Actions.
+If the remote has no `data` branch, follow [Create the ledger](#github-actions)
+first. Then run this once to keep the ledger in a separate checkout.
+
+```powershell
+git clone --single-branch --branch data (git remote get-url origin) ../fileever-data
+```
+
+**Before uploading**, set the same `FILEEVER_NAME_KEY` locally and in the
+repository's Actions secrets. For an existing ledger, use the original value.
+In each new PowerShell session, load it without putting it in shell history.
+
+```powershell
+$env:FILEEVER_NAME_KEY = Read-Host "FILEEVER_NAME_KEY" -MaskInput
+```
+
+This protects filenames and upload checkpoints. Anyone with a public file
+link may still access the contents. Encrypt sensitive files before uploading.
+
+### 2. Upload one file
+
+Run from the code checkout. Replace the example path with your file's path.
+Leave the browser open while FileEver verifies the two Buzzheavier links.
+
+```powershell
+$file = 'D:\Backups\example.zip'
+git -C ../fileever-data pull --ff-only && .\.venv\Scripts\python.exe -m fileever --data-dir ../fileever-data add "$file"
+.\.venv\Scripts\python.exe -m fileever --data-dir ../fileever-data status
+```
+
+Look for two distinct IDs in the upload output and `buzzheavier:ok` plus
+`buzzheavier#2:ok` in status. If interrupted, repeat the upload with the same
+file and key. A successful command alone does not prove both links work.
+
+### 3. Publish the ledger and verify
+
+Review the changes, then push only the JSON records and manifest.
+
+```powershell
+git -C ../fileever-data status --short
+git -C ../fileever-data add -- files manifest.json && git -C ../fileever-data commit -S -m "Record FileEver upload" && git -C ../fileever-data push origin HEAD:data
+```
+
+In **Actions → FileEver sync → Run workflow**, select `main`, leave the host
+empty and **verify_only** unchecked. Or wait for the six-hour schedule.
+Actions uses a verified link to fill ZeroFS and VikingFile. Once the run ends,
+pull the ledger and check the result.
+
+```powershell
+git -C ../fileever-data pull --ff-only && .\.venv\Scripts\python.exe -m fileever --data-dir ../fileever-data status
+```
+
+A complete entry shows **2/2** readable links **and** `zerofs:present` and
+`vikingfile:present`. The latter two confirm listings only. For another file,
+repeat steps 2 and 3. Commands without `--data-dir` use a separate local
+`./data` ledger by default.
+
+## Overview
+
 FileEver keeps two readable Buzzheavier links and one listing each on
 ZeroFS and VikingFile. Configure `replica_policy` in `config.yml` to change
 platform roles. A readable sibling is the preferred repair source. Only
@@ -44,14 +122,7 @@ python -m pip install -r requirements.txt
 xvfb-run -a -s "-screen 0 1280x1024x24" python -m fileever ...
 ```
 
-## Quick start
-
-```bash
-cp config.example.yml config.yml
-python -m fileever init
-python -m fileever add ./some-file.bin
-python -m fileever status
-```
+## More commands
 
 By default `add` uploads twice to Buzzheavier. `add_hosts` counts platforms.
 After the ledger is pushed, Actions populates ZeroFS and VikingFile once each.
@@ -150,22 +221,20 @@ pseudonyms — `anon:` + the first 16 hex chars of `HMAC-SHA256(key, name)`:
   stay small and re-saves do not churn;
 - irreversible: the plaintext cannot be recovered from the ledger, so keep your
   own `name → pseudonym` note if you need the mapping;
-- uploads still use the real file name while it is known in the current run
-  (`add`, `adopt`); copies recreated in later runs are named by their pseudonym.
+- with the default `upload_anon_names: auto`, a configured key also
+  pseudonymizes filenames on the upload hosts.
 
 Leave the variable unset to store plain names (the previous behaviour).
 
 ## GitHub Actions
 
-The workflow uses a `data` orphan branch as the ledger. Create it once:
+Only for a fresh, clean clone with no existing `data` branch, create the ledger once:
 
 ```bash
-git checkout --orphan data
-git rm -rf .
-mkdir -p files
-git commit --allow-empty -m "init data branch"
-git push origin data
-git checkout main
+git switch --orphan data
+git commit -S --allow-empty -m "Initialize FileEver ledger"
+git push -u origin data
+git switch main
 ```
 
 Then enable the workflow. `plan` selects due files and writes `batches/batch-N.json`;
