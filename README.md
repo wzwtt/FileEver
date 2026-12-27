@@ -29,16 +29,7 @@ first. Then run this once to keep the ledger in a separate checkout.
 git clone --single-branch --branch data (git remote get-url origin) ../fileever-data
 ```
 
-**Before uploading**, set the same `FILEEVER_NAME_KEY` locally and in the
-repository's Actions secrets. For an existing ledger, use the original value.
-In each new PowerShell session, load it without putting it in shell history.
-
-```powershell
-$env:FILEEVER_NAME_KEY = Read-Host "FILEEVER_NAME_KEY" -MaskInput
-```
-
-This protects filenames and upload checkpoints. Anyone with a public file
-link may still access the contents. Encrypt sensitive files before uploading.
+Public ledgers expose filenames and download links. Only upload files suitable for public sharing.
 
 ### 2. Upload one file
 
@@ -53,7 +44,7 @@ git -C ../fileever-data pull --ff-only && .\.venv\Scripts\python.exe -m fileever
 
 Look for two distinct IDs in the upload output and `buzzheavier:ok` plus
 `buzzheavier#2:ok` in status. If interrupted, repeat the upload with the same
-file and key. A successful command alone does not prove both links work.
+file on the same computer. A successful command alone does not prove both links work.
 
 ### 3. Publish the ledger and verify
 
@@ -93,7 +84,7 @@ through the browser.
 
 **Documentation**: the full example-driven manual lives in
 [docs/USAGE.md](docs/USAGE.md) — setup walkthroughs, large-file guidance,
-privacy hardening for public repos, and a complete command/configuration
+public ledger visibility, and a complete command/configuration
 reference. AI agents: this repo ships a universal skill at
 `.agents/skills/fileever/` (mirrored to `.claude/skills/`), so any
 Agent Skills-compatible agent can operate FileEver out of the box.
@@ -162,12 +153,11 @@ Repair missing copies:
 python -m fileever repair --limit 5
 ```
 
-With `FILEEVER_NAME_KEY` set, transfers record encrypted per-part progress in the
-ledger (`part_cursor`). If a job dies mid-upload (6-hour Actions limit, network
-drop), the next run skips the parts the host already accepted and continues. If
-the host expired the upload session in the meantime, the stale cursor is
-discarded and the transfer restarts cleanly. All three hosts support this
-(Buzzheavier PATCH sessions, ZeroFS and VikingFile presigned multipart URLs).
+Rerun the same upload on the same computer and ledger path to resume a
+valid session. FileEver stores temporary credentials in the local user cache
+(`%LOCALAPPDATA%/FileEver/resume` or `~/.cache/FileEver/resume`). Keep that
+directory private. Expired sessions and fresh Actions runners restart at
+byte zero. Public records and change artifacts omit upload sessions.
 
 Process due work (checks, refreshes, repairs):
 
@@ -210,21 +200,15 @@ one confirmed listing per write-only host. A write-only listing cannot
 rebuild a file. If both readable links fail, recovery requires another
 readable source. Two links on one provider share the same outage risk.
 
-## Filename privacy
+## Public ledger
 
-The `data` branch is public: its records contain file names. To publish the
-ledger without exposing them, set `FILEEVER_NAME_KEY` (any random string, e.g.
-a GitHub Actions secret). File names are then stored as deterministic
-pseudonyms — `anon:` + the first 16 hex chars of `HMAC-SHA256(key, name)`:
+Uploads use the supplied filename. A public ledger exposes filenames,
+sizes, file IDs, page links and checksums. Anyone with a link may be able
+to download the contents. Only upload files suitable for public sharing.
 
-- deterministic: the same name always maps to the same pseudonym, so Git diffs
-  stay small and re-saves do not churn;
-- irreversible: the plaintext cannot be recovered from the ledger, so keep your
-  own `name → pseudonym` note if you need the mapping;
-- with the default `upload_anon_names: auto`, a configured key also
-  pseudonymizes filenames on the upload hosts.
-
-Leave the variable unset to store plain names (the previous behaviour).
+Old aliases cannot be reversed. Legacy keyed samples cannot be verified:
+re-add the original file to create a fresh record. Old encrypted upload
+sessions are ignored. SHA-256 integrity checks remain enabled.
 
 ## GitHub Actions
 
@@ -248,7 +232,6 @@ Secrets (all optional for anonymous uploads):
 - `BUZZHEAVIER_ACCOUNT_ID`
 - `VIKINGFILE_USER`
 - `FILEEVER_PROXY` (only if you already have one; not required by the code)
-- `FILEEVER_NAME_KEY` (optional; set it to pseudonymize file names in the public ledger)
 
 ## Limits and honest caveats
 
@@ -256,10 +239,7 @@ Secrets (all optional for anonymous uploads):
 - **Turnstile is per file page on ZeroFS/VikingFile.** A browser session can be
   reused, but each file's download token is generated on its own page. Browser
   minting, not bandwidth, is the bottleneck for many small files.
-- **100 GB is a scheduling problem.** A single job has a 6-hour limit. Uploads
-  record per-part progress (`part_cursor`) and resume across jobs; if the host
-  expires the upload session before the resume, the transfer restarts from
-  scratch (the ledger marks the attempt `repair_failed` and retries next run).
+- Large uploads must finish within one hosted job. Fresh runners cannot resume partial uploads.
 - **Host pages change.** The selectors in `browser.py` are the fragile part. If a
   host changes its download button, update that adapter.
 - **Public repository metadata.** The ledger stores file names and host ids. If
